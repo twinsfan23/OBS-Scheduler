@@ -1,4 +1,5 @@
 import json
+import logging
 import urllib.parse
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -30,13 +31,33 @@ SCHEDULE_SAVE_DIR = DATA_ROOT / "schedules"
 CONFIG_FILE = DATA_ROOT / "config.json"
 _LAST_SCAN = 0
 _SCAN_INTERVAL_SEC = 5
+_LOGGER = logging.getLogger("obs_scheduler.data_provider")
+
+
+def _coerce_json_array(path: Path, payload) -> List[dict]:
+    if not isinstance(payload, list):
+        _LOGGER.error("Expected JSON array in %s, got %s", path, type(payload).__name__)
+        return []
+    normalized = []
+    for idx, entry in enumerate(payload):
+        if not isinstance(entry, dict):
+            _LOGGER.error("Skipping non-object entry %s in %s", idx, path)
+            continue
+        normalized.append(entry)
+    return normalized
 
 
 def _load_json_array(path: Path) -> List[dict]:
     if not path.exists():
         return []
-    with path.open("r", encoding="utf-8-sig") as fh:
-        return json.load(fh)
+    raw = path.read_text(encoding="utf-8-sig")
+    if not raw.strip():
+        return []
+    try:
+        return _coerce_json_array(path, json.loads(raw))
+    except json.JSONDecodeError as exc:
+        _LOGGER.error("Invalid JSON in %s: %s", path, exc)
+        return []
 
 
 def _write_json(path: Path, payload) -> None:

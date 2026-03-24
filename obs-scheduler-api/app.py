@@ -230,6 +230,7 @@ def rename_video(request: Request, uuid: str = Query(...), name: str = Query(...
             e["name"] = new_name
         schedule.append(e)
     dp.write_schedule(schedule)
+    dp.refresh_videos_if_needed(force=True, rebuild=True)
     return JSONResponse(dp.as_schedule_payload())
 
 

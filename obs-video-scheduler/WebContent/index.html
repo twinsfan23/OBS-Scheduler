@@ -6,8 +6,6 @@
     <title>OBS Video Scheduler</title>
     <meta name="description" content="Scheduler to control pre-recorded video playback in OBS">
     <meta name="keywords" content="timeslider, scheduler, obs, broadcast, jquery, javascript">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.12.1/jquery-ui.min.css">
-    <link href="css/timeslider.css" rel="stylesheet" type="text/css"/>
     <link href="css/app.css" rel="stylesheet" type="text/css"/>
 </head>
 <body>
@@ -45,35 +43,16 @@
         <div class="section-header">
             <div>
                 <p class="eyebrow">View</p>
-                <h3>Timeline & calendar</h3>
+                <h3>Calendar</h3>
             </div>
             <div class="view-actions">
-                <button type="button" class="btn ghost mini" id="open-calendar">Calendar</button>
                 <button type="button" class="btn ghost mini" id="open-time">Time</button>
             </div>
         </div>
         <div class="view-tabs" role="tablist">
-            <button type="button" class="tab-btn active" data-view="timeline">Timeline</button>
             <button type="button" class="tab-btn" data-view="day">Day</button>
-            <button type="button" class="tab-btn" data-view="week">Week</button>
+            <button type="button" class="tab-btn active" data-view="week">Week</button>
             <button type="button" class="tab-btn" data-view="month">Month</button>
-        </div>
-    </section>
-
-    <section class="card timeline-card view-panel" data-view-panel="timeline">
-        <div class="section-header">
-            <div>
-                <p class="eyebrow">Timeline</p>
-                <h3>Playback plan</h3>
-            </div>
-            <div class="zoom-control">
-                <button type="button" class="btn ghost mini" id="follow-now">Follow now</button>
-                <span class="label">Zoom</span>
-                <div id="zoom-slider123"></div>
-            </div>
-        </div>
-        <div class="slider-wrap">
-            <div id="slider123" class="time-slider"></div>
         </div>
     </section>
 
@@ -139,6 +118,7 @@
             </div>
             <div id="week-0" class="week-panel"></div>
             <div class="input-row">
+                <button type="button" class="btn ghost" id="select-all-days">Select all days</button>
                 <button type="button" class="btn secondary" id="add-slot">Add time slot</button>
                 <button type="button" class="btn primary" id="apply-recurring">Apply schedule</button>
             </div>
@@ -242,9 +222,6 @@
     </section>
 </div>
 
-    <script src="https://code.jquery.com/jquery-1.12.4.min.js"></script>
-    <script src="https://code.jquery.com/ui/1.12.1/jquery-ui.min.js"></script>
-    <script src="js/timeslider.js"></script>
     <script type="text/javascript">
 
     function httpGetAsync(theUrl, callback)
@@ -344,7 +321,11 @@
     var rename_video = function(uuid) {
         var newName = prompt("Rename video to:");
         if (!newName) return;
-        httpGetAsyncWithError('/RenameVideo?uuid=' + encodeURIComponent(uuid) + '&name=' + encodeURIComponent(newName), update_slider, function(xhr) {
+        httpGetAsyncWithError('/RenameVideo?uuid=' + encodeURIComponent(uuid) + '&name=' + encodeURIComponent(newName), function(text) {
+            update_slider(text);
+            update_video_list();
+            load_video_options();
+        }, function(xhr) {
             var message = "Rename failed.";
             try {
                 var data = JSON.parse(xhr.responseText || "{}");
@@ -562,6 +543,13 @@
             });
         }
 
+        var selectAllDaysButton = document.getElementById('select-all-days');
+        if (selectAllDaysButton) {
+            selectAllDaysButton.addEventListener('click', function() {
+                select_all_slot_days(0);
+            });
+        }
+
         var startStreamButton = document.getElementById('start-streaming');
         if (startStreamButton) {
             startStreamButton.addEventListener('click', function(event) {
@@ -582,14 +570,6 @@
         if (applyButton) {
             applyButton.addEventListener('click', function() {
                 apply_recurring_schedule();
-            });
-        }
-
-        var calendarButton = document.getElementById('open-calendar');
-        if (calendarButton) {
-            calendarButton.addEventListener('click', function() {
-                setMonthViewToToday();
-                set_active_view('month');
             });
         }
 
@@ -649,23 +629,6 @@
             });
         }
 
-        var followNowButton = document.getElementById('follow-now');
-        if (followNowButton) {
-            followNowButton.addEventListener('click', function() {
-                followNow = true;
-                refresh_timeline();
-            });
-        }
-
-        var slider = document.getElementById('slider123');
-        if (slider) {
-            slider.addEventListener('mousedown', function() {
-                followNow = false;
-            });
-            slider.addEventListener('touchstart', function() {
-                followNow = false;
-            });
-        }
     };
 
     var empty_function = function() {
@@ -679,13 +642,11 @@
     var apiKeyWarningShown = false;
     var currentStateData = null;
     var contestStateData = null;
-    var currentHoursPerRuler = 8;
     var videosIndex = {};
     var dayViewDate = new Date();
     var weekStartDate = new Date();
     var monthViewYear = null;
     var monthViewMonth = null;
-    var followNow = true;
 
     if (!apiKey) {
         var enteredKey = prompt('Enter API key from your scheduler install folder (api-key.txt):');
@@ -701,7 +662,7 @@
     }
     
     var initialize_schedule = function(text) {
-        httpGetAsync("/ScheduleGet", init_slider);                      
+        update_slider(text);
     }
 
     var update_video_list = function() {
@@ -911,7 +872,6 @@
         }).join('');
         select.addEventListener('change', function() {
             selectedTimeZone = select.value;
-            $('#slider123').TimeSlider({ time_zone: selectedTimeZone });
             setMonthViewToToday();
             dayViewDate = getZonedToday();
             weekStartDate = getZonedToday();
@@ -930,43 +890,6 @@
     setInterval(update_schedule, 1000);
     setInterval(update_stream_status, 2000);
     
-    var ts = null;
-
-    function init_slider(text, t) {
-        var data = JSON.parse(text);
-        contest_timestamp_ = data.contest_timestamp;
-        schedule_data = data.schedule || [];
-        var nowTs = Date.now();
-        ts = $('#slider123').TimeSlider({
-            start_timestamp: nowTs - 6 * 60 * 60 * 1000,
-            current_timestamp: nowTs,
-            contest_timestamp: data.contest_timestamp,
-            time_zone: selectedTimeZone,
-            hours_per_ruler: currentHoursPerRuler,
-            on_dblclick_timecell_callback: function(p_id, start, stop) {
-                remove_event(p_id);
-            },
-            timecell_enable_resize: false,
-            on_change_timecell_callback: function(id, start) {
-                reschedule_event(id, start);
-            },
-            init_cells: data.schedule
-        });
-        $('#zoom-slider123').slider({
-            min: 0.33,
-            max: 8,
-            value: currentHoursPerRuler,
-            step: 0.2,
-            slide: function(event, ui) {
-                currentHoursPerRuler = ui.value;
-                $('#slider123').TimeSlider({hours_per_ruler: ui.value});
-                refresh_timeline();
-            }
-        });
-        renderCalendarViews(schedule_data);
-        refresh_timeline();
-    };
-    
     function update_slider(text) {
         if (text == 'no-op') {
             return;
@@ -974,21 +897,9 @@
         var data = JSON.parse(text);
         contest_timestamp_ = data.contest_timestamp;
         schedule_data = data.schedule || [];
-        $('#slider123').TimeSlider('update_cells', data.schedule);
         renderCalendarViews(schedule_data);
         render_scheduled_state();
-        refresh_timeline();
     };
-
-    function refresh_timeline() {
-        if (!followNow) {
-            return;
-        }
-        var fresh_time = (new Date()).getTime();
-        var halfWindow = (currentHoursPerRuler * 3600 * 1000) / 2;
-        var newStart = fresh_time - halfWindow;
-        $('#slider123').TimeSlider('new_start_timestamp', newStart);
-    }
 
     function formatDuration(ms) {
         var totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -1064,13 +975,13 @@
         row.className = 'slot-row';
         row.innerHTML = '<input type="time" class="slot-time"/>'
             + '<div class="slot-days">'
-            + '<label><input type="checkbox" value="0"/>Sun</label>'
-            + '<label><input type="checkbox" value="1"/>Mon</label>'
-            + '<label><input type="checkbox" value="2"/>Tue</label>'
-            + '<label><input type="checkbox" value="3"/>Wed</label>'
-            + '<label><input type="checkbox" value="4"/>Thu</label>'
-            + '<label><input type="checkbox" value="5"/>Fri</label>'
-            + '<label><input type="checkbox" value="6"/>Sat</label>'
+            + '<label><input type="checkbox" value="0" checked/>Sun</label>'
+            + '<label><input type="checkbox" value="1" checked/>Mon</label>'
+            + '<label><input type="checkbox" value="2" checked/>Tue</label>'
+            + '<label><input type="checkbox" value="3" checked/>Wed</label>'
+            + '<label><input type="checkbox" value="4" checked/>Thu</label>'
+            + '<label><input type="checkbox" value="5" checked/>Fri</label>'
+            + '<label><input type="checkbox" value="6" checked/>Sat</label>'
             + '</div>'
             + '<button type="button" class="btn ghost remove-slot">Remove</button>';
         var remove = row.querySelector('.remove-slot');
@@ -1078,6 +989,14 @@
             row.remove();
         });
         panel.appendChild(row);
+    }
+
+    function select_all_slot_days(weekIndex) {
+        var panel = document.getElementById('week-' + weekIndex);
+        if (!panel) return;
+        panel.querySelectorAll('.slot-days input[type="checkbox"]').forEach(function(box) {
+            box.checked = true;
+        });
     }
 
     function build_recurring_entries() {
@@ -1438,7 +1357,7 @@
     wireViewTabs();
     dayViewDate = new Date();
     weekStartDate = new Date();
-    set_active_view('timeline');
+    set_active_view('week');
     renderCalendarViews(schedule_data);
 
 
